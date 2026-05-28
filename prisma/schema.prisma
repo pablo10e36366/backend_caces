@@ -1,0 +1,593 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id                          String    @id @default(uuid())
+  fullName                    String
+  email                       String    @unique
+  passwordHash                String
+  phone                       String?
+  avatarUrl                   String?
+  initials                    String?
+  degree                      String?
+  isActive                    Boolean   @default(true)
+  lastLoginAt                 DateTime?
+  primaryOrganizationalUnitId String?
+  createdAt                   DateTime  @default(now())
+  updatedAt                   DateTime  @updatedAt
+
+  primaryOrganizationalUnit  OrganizationalUnit?      @relation("PrimaryOrganizationalUnitUsers", fields: [primaryOrganizationalUnitId], references: [id], onDelete: SetNull)
+  organizationalUnitLinks    UserOrganizationalUnit[]
+  roles                      UserRole[]
+  responsibleAssignments     RequirementAssignment[]  @relation("RequirementResponsibleUser")
+  createdTasks               TaskAssignment[]         @relation("TaskCreatedBy")
+  assignedTasks              TaskAssignment[]         @relation("TaskAssignedTo")
+  createdEvidenceSubmissions EvidenceSubmission[]     @relation("EvidenceSubmissionCreatedBy")
+  uploadedEvidenceVersions   EvidenceVersion[]        @relation("EvidenceVersionUploadedBy")
+  performedEvidenceReviews   EvidenceReview[]
+  notifications              Notification[]
+  createdDrafts              EvidenceDraft[]          @relation("DraftCreatedBy")
+  updatedDrafts              EvidenceDraft[]          @relation("DraftUpdatedBy")
+  draftHistoryEntries        DraftHistoryEntry[]
+
+  @@index([email])
+  @@index([primaryOrganizationalUnitId])
+}
+
+model OrganizationalUnit {
+  id          String                 @id @default(uuid())
+  code        String                 @unique
+  name        String
+  type        OrganizationalUnitType
+  description String?
+  parentId    String?
+  isActive    Boolean                @default(true)
+  createdAt   DateTime               @default(now())
+  updatedAt   DateTime               @updatedAt
+
+  parent                 OrganizationalUnit?      @relation("OrganizationalUnitHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children               OrganizationalUnit[]     @relation("OrganizationalUnitHierarchy")
+  primaryUsers           User[]                   @relation("PrimaryOrganizationalUnitUsers")
+  userLinks              UserOrganizationalUnit[]
+  requirementAssignments RequirementAssignment[]
+  tasks                  TaskAssignment[]
+  evidenceSubmissions    EvidenceSubmission[]
+
+  @@index([parentId])
+  @@index([type])
+}
+
+model UserOrganizationalUnit {
+  id                   String   @id @default(uuid())
+  userId               String
+  organizationalUnitId String
+  isPrimary            Boolean  @default(false)
+  assignedAt           DateTime @default(now())
+
+  user               User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organizationalUnit OrganizationalUnit @relation(fields: [organizationalUnitId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, organizationalUnitId])
+  @@index([organizationalUnitId])
+}
+
+model Role {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  users       UserRole[]
+  permissions RolePermission[]
+}
+
+model UserRole {
+  id         String   @id @default(uuid())
+  userId     String
+  roleId     String
+  assignedAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+  @@index([roleId])
+}
+
+model Permission {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  roles RolePermission[]
+}
+
+model RolePermission {
+  id           String @id @default(uuid())
+  roleId       String
+  permissionId String
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@index([permissionId])
+}
+
+model EvaluationModel {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  name        String
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  periods  Period[]
+  criteria Criterion[]
+}
+
+model Period {
+  id                String       @id @default(uuid())
+  code              String       @unique
+  name              String
+  year              Int
+  status            PeriodStatus @default(DRAFT)
+  startsAt          DateTime?
+  endsAt            DateTime?
+  evaluationModelId String
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  evaluationModel        EvaluationModel         @relation(fields: [evaluationModelId], references: [id], onDelete: Restrict)
+  requirementAssignments RequirementAssignment[]
+  tasks                  TaskAssignment[]
+  evidenceSubmissions    EvidenceSubmission[]
+
+  @@index([year])
+  @@index([status])
+  @@index([evaluationModelId])
+}
+
+model Criterion {
+  id                String   @id @default(uuid())
+  evaluationModelId String
+  code              String
+  name              String
+  description       String?
+  sortOrder         Int      @default(0)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  evaluationModel EvaluationModel @relation(fields: [evaluationModelId], references: [id], onDelete: Cascade)
+  subcriteria     Subcriterion[]
+
+  @@unique([evaluationModelId, code])
+  @@index([sortOrder])
+}
+
+model Subcriterion {
+  id          String   @id @default(uuid())
+  criterionId String
+  code        String
+  name        String
+  description String?
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  criterion  Criterion   @relation(fields: [criterionId], references: [id], onDelete: Cascade)
+  indicators Indicator[]
+
+  @@unique([criterionId, code])
+  @@index([sortOrder])
+}
+
+model Indicator {
+  id             String   @id @default(uuid())
+  subcriterionId String
+  code           String
+  name           String
+  description    String?
+  sortOrder      Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  subcriterion        Subcriterion         @relation(fields: [subcriterionId], references: [id], onDelete: Cascade)
+  requirements        Requirement[]
+  tasks               TaskAssignment[]
+  evidenceSubmissions EvidenceSubmission[]
+  drafts              EvidenceDraft[]
+
+  @@unique([subcriterionId, code])
+  @@index([sortOrder])
+}
+
+model Requirement {
+  id             String   @id @default(uuid())
+  indicatorId    String
+  code           String
+  label          String
+  description    String
+  reference      String?
+  expectedFormat String?
+  sortOrder      Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  indicator           Indicator               @relation(fields: [indicatorId], references: [id], onDelete: Cascade)
+  templates           EvidenceTemplate[]
+  assignments         RequirementAssignment[]
+  evidenceSubmissions EvidenceSubmission[]
+  drafts              EvidenceDraft[]
+
+  @@unique([indicatorId, code])
+  @@index([sortOrder])
+}
+
+model RequirementAssignment {
+  id                   String                      @id @default(uuid())
+  requirementId        String
+  periodId             String
+  organizationalUnitId String
+  responsibleUserId    String?
+  status               RequirementAssignmentStatus @default(NOT_STARTED)
+  progress             Int                         @default(0)
+  dueDate              DateTime?
+  notes                String?
+  createdAt            DateTime                    @default(now())
+  updatedAt            DateTime                    @updatedAt
+
+  requirement         Requirement          @relation(fields: [requirementId], references: [id], onDelete: Restrict)
+  period              Period               @relation(fields: [periodId], references: [id], onDelete: Restrict)
+  organizationalUnit  OrganizationalUnit   @relation(fields: [organizationalUnitId], references: [id], onDelete: Restrict)
+  responsibleUser     User?                @relation("RequirementResponsibleUser", fields: [responsibleUserId], references: [id], onDelete: SetNull)
+  tasks               TaskAssignment[]
+  evidenceSubmissions EvidenceSubmission[]
+  drafts              EvidenceDraft[]
+
+  @@unique([requirementId, periodId, organizationalUnitId])
+  @@index([responsibleUserId])
+  @@index([status])
+}
+
+model TaskAssignment {
+  id                      String       @id @default(uuid())
+  title                   String
+  description             String?
+  instructions            String?
+  status                  TaskStatus   @default(PENDING)
+  priority                TaskPriority @default(MEDIUM)
+  dueDate                 DateTime?
+  completedAt             DateTime?
+  documentType            DocumentType @default(OTHER)
+  periodId                String?
+  organizationalUnitId    String?
+  indicatorId             String?
+  requirementAssignmentId String?
+  assignedToUserId        String
+  createdByUserId         String
+  completedEvidenceId     String?      @unique
+  createdAt               DateTime     @default(now())
+  updatedAt               DateTime     @updatedAt
+
+  period                Period?                @relation(fields: [periodId], references: [id], onDelete: SetNull)
+  organizationalUnit    OrganizationalUnit?    @relation(fields: [organizationalUnitId], references: [id], onDelete: SetNull)
+  indicator             Indicator?             @relation(fields: [indicatorId], references: [id], onDelete: SetNull)
+  requirementAssignment RequirementAssignment? @relation(fields: [requirementAssignmentId], references: [id], onDelete: SetNull)
+  assignedTo            User                   @relation("TaskAssignedTo", fields: [assignedToUserId], references: [id], onDelete: Restrict)
+  createdBy             User                   @relation("TaskCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  completedEvidence     EvidenceSubmission?    @relation("TaskCompletedEvidence", fields: [completedEvidenceId], references: [id], onDelete: SetNull)
+  evidenceSubmission    EvidenceSubmission?    @relation("SubmissionForTask")
+  notifications         Notification[]
+
+  @@index([assignedToUserId])
+  @@index([createdByUserId])
+  @@index([dueDate])
+  @@index([status])
+  @@index([periodId])
+  @@index([indicatorId])
+  @@index([requirementAssignmentId])
+}
+
+model EvidenceSubmission {
+  id                      String         @id @default(uuid())
+  title                   String?
+  description             String?
+  documentType            DocumentType   @default(OTHER)
+  source                  EvidenceSource @default(MANUAL_UPLOAD)
+  currentStatus           EvidenceStatus @default(PENDING)
+  latestVersion           Int            @default(0)
+  uploadedByUserId        String
+  periodId                String?
+  organizationalUnitId    String?
+  indicatorId             String?
+  requirementId           String?
+  requirementAssignmentId String?
+  taskAssignmentId        String?        @unique
+  isArchived              Boolean        @default(false)
+  createdAt               DateTime       @default(now())
+  updatedAt               DateTime       @updatedAt
+
+  uploadedBy             User                   @relation("EvidenceSubmissionCreatedBy", fields: [uploadedByUserId], references: [id], onDelete: Restrict)
+  period                 Period?                @relation(fields: [periodId], references: [id], onDelete: SetNull)
+  organizationalUnit     OrganizationalUnit?    @relation(fields: [organizationalUnitId], references: [id], onDelete: SetNull)
+  indicator              Indicator?             @relation(fields: [indicatorId], references: [id], onDelete: SetNull)
+  requirement            Requirement?           @relation(fields: [requirementId], references: [id], onDelete: SetNull)
+  requirementAssignment  RequirementAssignment? @relation(fields: [requirementAssignmentId], references: [id], onDelete: SetNull)
+  taskAssignment         TaskAssignment?        @relation("SubmissionForTask", fields: [taskAssignmentId], references: [id], onDelete: SetNull)
+  completedTaskReference TaskAssignment?        @relation("TaskCompletedEvidence")
+  versions               EvidenceVersion[]
+  notifications          Notification[]
+
+  @@index([uploadedByUserId])
+  @@index([currentStatus])
+  @@index([periodId])
+  @@index([indicatorId])
+  @@index([requirementId])
+  @@index([requirementAssignmentId])
+}
+
+model EvidenceVersion {
+  id                   String         @id @default(uuid())
+  evidenceSubmissionId String
+  uploadedByUserId     String
+  version              Int
+  fileName             String
+  mimeType             String
+  fileSizeBytes        Int?
+  storageBucket        String?
+  storagePath          String
+  fileUrl              String?
+  pageCount            Int?
+  checksum             String?
+  source               EvidenceSource @default(MANUAL_UPLOAD)
+  status               EvidenceStatus @default(UPLOADED)
+  observation          String?
+  uploadedAt           DateTime       @default(now())
+
+  evidenceSubmission EvidenceSubmission @relation(fields: [evidenceSubmissionId], references: [id], onDelete: Cascade)
+  uploadedBy         User               @relation("EvidenceVersionUploadedBy", fields: [uploadedByUserId], references: [id], onDelete: Restrict)
+  reviews            EvidenceReview[]
+
+  @@unique([evidenceSubmissionId, version])
+  @@index([uploadedByUserId])
+  @@index([status])
+}
+
+model EvidenceReview {
+  id                String                 @id @default(uuid())
+  evidenceVersionId String
+  reviewedByUserId  String
+  decision          EvidenceReviewDecision
+  comment           String?
+  createdAt         DateTime               @default(now())
+
+  evidenceVersion EvidenceVersion @relation(fields: [evidenceVersionId], references: [id], onDelete: Cascade)
+  reviewedBy      User            @relation(fields: [reviewedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([evidenceVersionId])
+  @@index([reviewedByUserId])
+  @@index([decision])
+}
+
+model Notification {
+  id                   String           @id @default(uuid())
+  userId               String
+  title                String
+  message              String
+  type                 NotificationType
+  actionUrl            String?
+  readAt               DateTime?
+  taskAssignmentId     String?
+  evidenceSubmissionId String?
+  createdAt            DateTime         @default(now())
+
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  taskAssignment     TaskAssignment?     @relation(fields: [taskAssignmentId], references: [id], onDelete: SetNull)
+  evidenceSubmission EvidenceSubmission? @relation(fields: [evidenceSubmissionId], references: [id], onDelete: SetNull)
+
+  @@index([userId, readAt])
+  @@index([taskAssignmentId])
+  @@index([evidenceSubmissionId])
+}
+
+model EvidenceTemplate {
+  id                  String   @id @default(uuid())
+  requirementId       String
+  code                String   @unique
+  title               String
+  description         String?
+  recommendedFileName String?
+  isActive            Boolean  @default(true)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  requirement Requirement               @relation(fields: [requirementId], references: [id], onDelete: Cascade)
+  sections    EvidenceTemplateSection[]
+  drafts      EvidenceDraft[]
+
+  @@index([requirementId])
+}
+
+model EvidenceTemplateSection {
+  id          String  @id @default(uuid())
+  templateId  String
+  key         String
+  title       String
+  instruction String
+  placeholder String?
+  sortOrder   Int     @default(0)
+
+  template      EvidenceTemplate       @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  draftSections EvidenceDraftSection[]
+
+  @@unique([templateId, key])
+  @@index([sortOrder])
+}
+
+model EvidenceDraft {
+  id                      String      @id @default(uuid())
+  templateId              String?
+  requirementId           String
+  requirementAssignmentId String?
+  indicatorId             String?
+  createdByUserId         String
+  updatedByUserId         String
+  title                   String?
+  generatedFileName       String?
+  status                  DraftStatus @default(NOT_STARTED)
+  version                 Int         @default(1)
+  lastGeneratedAt         DateTime?
+  createdAt               DateTime    @default(now())
+  updatedAt               DateTime    @updatedAt
+
+  template              EvidenceTemplate?      @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  requirement           Requirement            @relation(fields: [requirementId], references: [id], onDelete: Restrict)
+  requirementAssignment RequirementAssignment? @relation(fields: [requirementAssignmentId], references: [id], onDelete: SetNull)
+  indicator             Indicator?             @relation(fields: [indicatorId], references: [id], onDelete: SetNull)
+  createdBy             User                   @relation("DraftCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  updatedBy             User                   @relation("DraftUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: Restrict)
+  sections              EvidenceDraftSection[]
+  historyEntries        DraftHistoryEntry[]
+
+  @@index([templateId])
+  @@index([requirementId])
+  @@index([requirementAssignmentId])
+  @@index([indicatorId])
+  @@index([createdByUserId])
+  @@index([updatedByUserId])
+}
+
+model EvidenceDraftSection {
+  id                String  @id @default(uuid())
+  draftId           String
+  templateSectionId String?
+  key               String
+  title             String
+  instruction       String?
+  placeholder       String?
+  content           String
+  sortOrder         Int     @default(0)
+
+  draft           EvidenceDraft            @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  templateSection EvidenceTemplateSection? @relation(fields: [templateSectionId], references: [id], onDelete: SetNull)
+
+  @@unique([draftId, key])
+  @@index([templateSectionId])
+  @@index([sortOrder])
+}
+
+model DraftHistoryEntry {
+  id              String   @id @default(uuid())
+  draftId         String
+  updatedByUserId String
+  version         Int
+  changes         String
+  snapshot        Json?
+  createdAt       DateTime @default(now())
+
+  draft     EvidenceDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  updatedBy User          @relation(fields: [updatedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([draftId, version])
+  @@index([updatedByUserId])
+}
+
+enum OrganizationalUnitType {
+  INSTITUTION
+  CAREER
+  DEPARTMENT
+  COORDINATION
+  ACADEMIC_AREA
+  ADMINISTRATIVE_AREA
+}
+
+enum PeriodStatus {
+  DRAFT
+  ACTIVE
+  CLOSED
+  ARCHIVED
+}
+
+enum RequirementAssignmentStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  SUBMITTED
+  OBSERVED
+  COMPLETED
+}
+
+enum TaskStatus {
+  PENDING
+  IN_PROGRESS
+  SUBMITTED
+  COMPLETED
+  CANCELLED
+  OVERDUE
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum DocumentType {
+  ACADEMIC
+  CERTIFICATE
+  REPORT
+  MINUTES
+  AI_GENERATED
+  SCANNED
+  OTHER
+}
+
+enum EvidenceSource {
+  MANUAL_UPLOAD
+  SCANNER
+  AI_GENERATED
+  IMPORTED
+}
+
+enum EvidenceStatus {
+  PENDING
+  UPLOADED
+  UNDER_REVIEW
+  VALIDATED
+  OBSERVED
+  REJECTED
+}
+
+enum EvidenceReviewDecision {
+  VALIDATED
+  OBSERVED
+  REJECTED
+}
+
+enum NotificationType {
+  INFO
+  SUCCESS
+  WARNING
+  ERROR
+}
+
+enum DraftStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  SAVED
+  DOCUMENT_GENERATED
+  READY_TO_UPLOAD
+  FINAL_FILE_UPLOADED
+}
